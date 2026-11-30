@@ -51,6 +51,7 @@ export default function Onboarding() {
   const cancelApprovalRef = useRef(null)
 
   function handleGenerate() {
+    // The page only renders once the SDK has loaded (see RequireSdk in App).
     const p = generateSeedPhrase()
     setPhrase(p)
     setSavedChecked(false)

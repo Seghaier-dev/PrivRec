@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# App pages are personal and carry noindex. /play links hold a private key in
+# the URL fragment and are never indexed (see _headers).
+
+Sitemap: https://privrec.com/sitemap.xml

@@ -5,3 +5,30 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()
   Strict-Transport-Security: max-age=31536000
+
+# Keep personal app pages and private share links out of search results.
+# Crawlers that don't run JavaScript only see these headers, since the app
+# sets its per-page robots tag at runtime.
+/play*
+  X-Robots-Tag: noindex, nofollow
+
+/signin*
+  X-Robots-Tag: noindex
+
+/record*
+  X-Robots-Tag: noindex
+
+/upload*
+  X-Robots-Tag: noindex
+
+/history*
+  X-Robots-Tag: noindex
+
+/account*
+  X-Robots-Tag: noindex
+
+/settings*
+  X-Robots-Tag: noindex
+
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8

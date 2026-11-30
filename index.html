@@ -2,18 +2,93 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#ffffff" />
+    <title>PrivRec: Private, Encrypted Screen Recorder in Your Browser</title>
     <meta
       name="description"
-      content="Record your screen or camera, encrypt it in your browser, and share it with a single link."
+      content="Record your screen or camera in the browser, encrypt it before upload, and share it with one link that expires when you choose. Viewers need no account."
     />
-    <title>PrivRec — Private screen recording</title>
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://privrec.com/" />
+
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="application-name" content="PrivRec" />
+
+    <!-- Link previews (Facebook, LinkedIn, WhatsApp, Slack, Discord...) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PrivRec" />
+    <meta property="og:url" content="https://privrec.com/" />
+    <meta property="og:title" content="PrivRec: Private, Encrypted Screen Recorder" />
+    <meta
+      property="og:description"
+      content="Record your screen or camera, encrypt it in your browser, and share one link that expires when you choose. Viewers need no account."
+    />
+    <meta property="og:image" content="https://privrec.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PrivRec: Record your screen. Keep it private." />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PrivRec: Private, Encrypted Screen Recorder" />
+    <meta
+      name="twitter:description"
+      content="Record, encrypt in your browser, and share one expiring link. Viewers need no account."
+    />
+    <meta name="twitter:image" content="https://privrec.com/og-image.png" />
+
+    <!-- Structured data. A data block, not a script that runs, so the strict
+         Content-Security-Policy does not apply to it. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://privrec.com/#website",
+            "url": "https://privrec.com/",
+            "name": "PrivRec",
+            "inLanguage": "en"
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://privrec.com/#app",
+            "name": "PrivRec",
+            "url": "https://privrec.com/",
+            "description": "A browser screen and camera recorder that encrypts recordings before upload, stores them on the Sia decentralized network, and shares them with expiring links that viewers can open without an account.",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Any (web browser)",
+            "browserRequirements": "Requires a modern browser with WebAssembly and WebTransport.",
+            "image": "https://privrec.com/og-image.png",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "featureList": [
+              "Screen, camera, or picture-in-picture recording",
+              "End-to-end encryption in the browser",
+              "Decentralized storage on Sia",
+              "Share links that expire",
+              "Viewers need no account",
+              "Open source and self-hostable"
+            ],
+            "sameAs": ["https://github.com/Seghaier-dev/PrivRec"]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>PrivRec: private, encrypted screen recording</h1>
+      <p>
+        Record your screen or camera in the browser, encrypt it before upload,
+        and share it with one link that expires when you choose. Recordings are
+        stored on the Sia decentralized network, and viewers need no account.
+        PrivRec needs JavaScript to run.
+      </p>
+      <p><a href="https://github.com/Seghaier-dev/PrivRec">Source code on GitHub</a></p>
+    </noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
