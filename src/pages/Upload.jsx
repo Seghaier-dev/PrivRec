@@ -50,13 +50,29 @@ function Steps({ current }) {
   )
 }
 
-// Redundancy used for every upload: any 10 of the 30 pieces rebuild the data.
-const DATA_SHARDS = 10
-const PARITY_SHARDS = 20
+// How each recording is split for storage. Sia stores fixed 4 MiB pieces, and
+// one "slab" holds dataShards pieces of data plus parityShards spare pieces.
+//
+// The default (any 10 of 30 pieces rebuild the data) is the most durable, but a
+// slab is 40 MiB of data, so even a tiny recording sends 120 MiB as 30 pieces
+// uploaded side by side. The SDK gives each piece 90 seconds, so on a slow
+// upload (about 1.5 Mbit/s measured) every piece times out and nothing finishes.
+//
+// Short recordings therefore use 1 data piece + 2 spares: the same 3x overhead,
+// but rounded up to 4 MiB instead of 40, and only 3 pieces in flight. The cost
+// is durability: the recording lives on 3 hosts and survives 2 going offline,
+// rather than 20 of 30.
+const SMALL_RECORDING_BYTES = 40 * 1024 * 1024
+const DURABLE_SHARDS = { dataShards: 10, parityShards: 20 }
+const SMALL_SHARDS = { dataShards: 1, parityShards: 2 }
+
+function shardsFor(size) {
+  return size <= SMALL_RECORDING_BYTES ? SMALL_SHARDS : DURABLE_SHARDS
+}
 
 // How long a stage may go quiet before we explain what might be wrong.
 const SLOW_CONNECT_SECONDS = 20
-const SLOW_FIRST_PIECE_SECONDS = 60
+const SLOW_FIRST_PIECE_SECONDS = 90
 
 function formatDuration(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -77,7 +93,7 @@ function UploadStatus({ stage, label, percent, sentBytes, totalBytes }) {
   if (stage === 'connecting' && seconds >= SLOW_CONNECT_SECONDS) {
     hint = 'The indexer is slow to respond. Check your internet connection and the indexer URL in Settings.'
   } else if (stage === 'sending' && sentBytes === 0 && seconds >= SLOW_FIRST_PIECE_SECONDS) {
-    hint = 'No piece has finished yet. A slow upload speed, or a VPN or firewall blocking UDP traffic, can cause this.'
+    hint = 'No piece has finished yet. This usually means the upload speed is too slow; a VPN or firewall blocking UDP traffic can also cause it.'
   }
 
   return (
@@ -185,7 +201,8 @@ export default function Upload() {
 
       const sdk = getSdk()
 
-      const total = encodedSize(blob.size, DATA_SHARDS, PARITY_SHARDS)
+      const shards = shardsFor(blob.size)
+      const total = encodedSize(blob.size, shards.dataShards, shards.parityShards)
       let uploaded = 0
       setUploadPct(0)
       setSentBytes(0)
@@ -195,8 +212,8 @@ export default function Upload() {
       setProgress('Encrypting and uploading the first pieces...')
 
       const obj = await sdk.upload(new PinnedObject(), blob.stream(), {
-        dataShards: DATA_SHARDS,
-        parityShards: PARITY_SHARDS,
+        dataShards: shards.dataShards,
+        parityShards: shards.parityShards,
         onShardUploaded: (p) => {
           uploaded += p.shardSize
           const pct = Math.min(99, Math.round((uploaded / total) * 100))
@@ -255,7 +272,8 @@ export default function Upload() {
   if (!blob) return null
 
   const size = `${(blob.size / (1024 * 1024)).toFixed(1)} MB`
-  const totalBytes = encodedSize(blob.size, DATA_SHARDS, PARITY_SHARDS)
+  const plannedShards = shardsFor(blob.size)
+  const totalBytes = encodedSize(blob.size, plannedShards.dataShards, plannedShards.parityShards)
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-gray-950">
