@@ -2,23 +2,24 @@ import { useState, useEffect } from 'react'
 import { getSdk, reconnect, loadIndexerUrl } from '../lib/sia'
 import { formatBytes } from '../lib/recordings'
 import AppHeader from '../components/AppHeader'
-import { IconUser, IconVideo, IconCopy, IconCheck } from '../components/icons'
+import { Alert, Badge, Button, Card, PageHeader, Skeleton, UsageBar } from '../components/ui'
+import { IconCopy, IconCheck, IconRefresh } from '../components/icons'
 
 function StatCard({ label, value, hint }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <p className="text-xs text-gray-400">{label}</p>
-      <p className="mt-1 text-lg font-semibold tracking-tight text-gray-900">{value}</p>
-      {hint && <p className="mt-1 text-xs text-gray-400">{hint}</p>}
-    </div>
+    <Card className="p-4 sm:p-5">
+      <p className="text-xs font-medium text-gray-500">{label}</p>
+      <p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight text-gray-950">{value}</p>
+      {hint && <p className="mt-1 text-xs text-gray-500">{hint}</p>}
+    </Card>
   )
 }
 
 function DetailRow({ label, children }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-gray-100 py-2.5 last:border-b-0">
-      <span className="shrink-0 text-sm text-gray-500">{label}</span>
-      <span className="break-all text-right text-sm text-gray-800">{children}</span>
+    <div className="flex flex-col gap-1 border-b border-gray-100 py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <dt className="shrink-0 text-sm text-gray-500">{label}</dt>
+      <dd className="min-w-0 break-all text-sm font-medium text-gray-900 sm:text-right">{children}</dd>
     </div>
   )
 }
@@ -65,75 +66,61 @@ export default function Account() {
     <div className="min-h-screen bg-gray-50 text-gray-950">
       <AppHeader />
 
-      <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">Account</h1>
-            <p className="mt-0.5 text-sm text-gray-500">
-              Your Sia storage account on this device.
-            </p>
-          </div>
+      <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+        <PageHeader title="Account" description="Your Sia storage account on this device.">
           {status === 'ready' && account && (
-            <span
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-                account.ready
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                  : 'border-amber-200 bg-amber-50 text-amber-700'
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  account.ready ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
-              />
-              {account.ready ? 'Ready' : 'Not ready'}
+            <span className="self-start sm:self-auto">
+              <Badge tone={account.ready ? 'success' : 'warning'} dot>
+                {account.ready ? 'Ready' : 'Not ready'}
+              </Badge>
             </span>
           )}
-        </div>
+        </PageHeader>
 
         {status === 'loading' && (
-          <p className="text-sm text-gray-400">Loading account info...</p>
+          <div role="status" className="space-y-6">
+            <span className="sr-only">Loading account info...</span>
+            <Skeleton className="h-36 w-full rounded-2xl" />
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-28 rounded-2xl" />)}
+            </div>
+            <Skeleton className="h-48 w-full rounded-2xl" />
+          </div>
         )}
 
         {status === 'error' && (
           <div className="space-y-3">
-            <p className="text-sm text-red-600">{error}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className="text-sm text-gray-400 underline underline-offset-2 hover:text-gray-600"
-            >
+            <Alert>{error}</Alert>
+            <Button variant="secondary" onClick={() => window.location.reload()}>
+              <IconRefresh size={14} />
               Try again
-            </button>
+            </Button>
           </div>
         )}
 
         {status === 'ready' && account && (
           <>
             {/* Storage usage */}
-            <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-900 text-gray-300">
-                  <IconVideo size={16} />
-                </span>
-                <div className="flex flex-1 items-baseline justify-between">
-                  <p className="text-sm font-medium">Storage</p>
-                  <p className="text-xs tabular-nums text-gray-400">
-                    {formatBytes(account.pinnedData)} of {formatBytes(account.maxPinnedData)} ({usedPct}%)
-                  </p>
-                </div>
+            <Card className="p-5 sm:p-6">
+              <h2 className="text-sm font-medium text-gray-500">Storage used</h2>
+              <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+                <p className="tabular-nums">
+                  <span className="text-3xl font-semibold tracking-tight">
+                    {formatBytes(account.pinnedData)}
+                  </span>
+                  <span className="ml-2 text-sm text-gray-500">
+                    of {formatBytes(account.maxPinnedData)}
+                  </span>
+                </p>
+                <p className="text-sm font-medium tabular-nums text-gray-700">{usedPct}%</p>
               </div>
-              <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-gray-100">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    usedPct >= 90 ? 'bg-red-500' : usedPct >= 70 ? 'bg-amber-500' : 'bg-gray-900'
-                  }`}
-                  style={{ width: usedPct + '%' }}
-                />
+              <div className="mt-4">
+                <UsageBar percent={usedPct} />
               </div>
-            </div>
+            </Card>
 
             {/* Stats grid */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <StatCard
                 label="Stored"
                 value={formatBytes(account.pinnedData)}
@@ -157,40 +144,39 @@ export default function Account() {
             </div>
 
             {/* Account details */}
-            <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-              <div className="mb-3 flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
-                  <IconUser size={16} />
-                </span>
-                <p className="text-sm font-medium">Details</p>
-              </div>
-              <DetailRow label="Account key">
-                <span className="inline-flex items-center gap-2">
-                  <span className="font-mono text-xs">{account.accountKey}</span>
-                  <button
-                    onClick={copyKey}
-                    aria-label="Copy account key"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
-                  >
-                    {copiedKey ? <IconCheck size={12} /> : <IconCopy size={12} />}
-                  </button>
-                </span>
-              </DetailRow>
-              <DetailRow label="Last used">
-                {account.lastUsed ? new Date(account.lastUsed).toLocaleString() : 'Never'}
-              </DetailRow>
-              <DetailRow label="Indexer">
-                <span className="font-mono text-xs">{loadIndexerUrl()}</span>
-              </DetailRow>
-              {account.app && (
-                <DetailRow label="Approved app">
-                  {account.app.name}
+            <Card>
+              <h2 className="border-b border-gray-100 px-5 py-4 text-sm font-semibold sm:px-6">Details</h2>
+              <dl className="px-5 sm:px-6">
+                <DetailRow label="Account key">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="font-mono text-xs">{account.accountKey}</span>
+                    <button
+                      type="button"
+                      onClick={copyKey}
+                      aria-label="Copy account key"
+                      title="Copy account key"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-950"
+                    >
+                      {copiedKey ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                    </button>
+                  </span>
                 </DetailRow>
-              )}
-            </div>
+                <DetailRow label="Last used">
+                  {account.lastUsed ? new Date(account.lastUsed).toLocaleString() : 'Never'}
+                </DetailRow>
+                <DetailRow label="Indexer">
+                  <span className="font-mono text-xs">{loadIndexerUrl()}</span>
+                </DetailRow>
+                {account.app && (
+                  <DetailRow label="Approved app">
+                    {account.app.name}
+                  </DetailRow>
+                )}
+              </dl>
+            </Card>
           </>
         )}
-      </div>
+      </main>
     </div>
   )
 }

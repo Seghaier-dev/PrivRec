@@ -1,33 +1,33 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { initSdk, reconnect } from '../lib/sia'
+import { SharedSdk } from '@siafoundation/sia-storage'
+import { initSdk } from '../lib/sia'
 import { parseShareUrl } from '../lib/shareLink'
+import { friendlyPlayError, LEGACY_LINK_MESSAGE } from '../lib/playError'
+import { parseRecordingMetadata } from '../lib/recordings'
 import { Logo } from '../components/AppHeader'
-import { IconLock } from '../components/icons'
+import { Button, Spinner } from '../components/ui'
+import { IconLock, IconAlert, IconRefresh } from '../components/icons'
 
-// Turn a raw SDK/network error into something a person can actually read.
-// The Sia SDK throws things like:
-//   Api("invalid signature for "GET" host "sia.storage/objects/.../shared"")
-// which we never want to show as-is.
-function friendlyError(err) {
-  const msg = (err && err.message ? err.message : String(err)).toLowerCase()
+// Public watch page. The link carries everything needed: the indexer and the
+// recording id in the query, and the sharing key's seed in the fragment, which
+// the browser never sends to a server. SharedSdk reads the recording with that
+// seed alone, so viewers need no Sia account. Downloads are paid by the sender.
 
-  if (msg.includes('invalid signature') || msg.includes('expired') || msg.includes('unauthorized')) {
-    return 'This link has expired or is no longer valid. Ask the sender for a new one.'
-  }
-  if (msg.includes('not found') || msg.includes('404') || msg.includes('no such object')) {
-    return 'This recording could not be found. It may have been deleted or the link is wrong.'
-  }
-  if (msg.includes('failed to fetch') || msg.includes('network') || msg.includes('timeout')) {
-    return 'Network problem while loading the video. Check your connection and try again.'
-  }
-  return 'Something went wrong loading this video. The link may be invalid or expired.'
+const STREAM_TYPES = [
+  'video/webm;codecs="vp9,opus"',
+  'video/webm;codecs="vp8,opus"',
+  'video/webm',
+]
+
+function pickStreamMime() {
+  if (!('MediaSource' in window)) return ''
+  return STREAM_TYPES.find(t => MediaSource.isTypeSupported(t)) || ''
 }
 
 export default function Play() {
-  const navigate = useNavigate()
-  const [status, setStatus] = useState('loading') // loading | downloading | ready | needsauth | error
-  const [error, setError] = useState('')
+  const [status, setStatus] = useState('loading') // loading | downloading | ready | error
+  // canRetry is false for links that can never work, such as a pre-v2 link.
+  const [failure, setFailure] = useState({ message: '', canRetry: true })
   const [videoUrl, setVideoUrl] = useState('')
   const [retryCount, setRetryCount] = useState(0)
 
@@ -36,20 +36,13 @@ export default function Play() {
     let objectUrl = ''
     let reader = null
 
-    function pickStreamMime() {
-      if (!('MediaSource' in window)) return ''
-      const candidates = [
-        'video/webm;codecs="vp9,opus"',
-        'video/webm;codecs="vp8,opus"',
-        'video/webm',
-      ]
-      for (const c of candidates) {
-        if (MediaSource.isTypeSupported(c)) return c
-      }
-      return ''
+    function fail(message, canRetry = true) {
+      if (cancelled) return
+      setFailure({ message, canRetry })
+      setStatus('error')
     }
 
-    async function playViaMSE(sdk, obj, mime) {
+    async function playViaMSE(sharedSdk, obj, mime) {
       const mediaSource = new MediaSource()
       objectUrl = URL.createObjectURL(mediaSource)
 
@@ -72,8 +65,7 @@ export default function Play() {
         })
       }
 
-      const stream = sdk.download(obj)
-      reader = new Response(stream).body.getReader()
+      reader = new Response(sharedSdk.download(obj)).body.getReader()
 
       while (true) {
         const { done, value } = await reader.read()
@@ -86,65 +78,40 @@ export default function Play() {
       if (mediaSource.readyState === 'open') mediaSource.endOfStream()
     }
 
-    async function playViaBlob(sdk, obj) {
-      // Fallback path for browsers without MediaSource: buffers the full video
-      // before playback. The 'downloading' status keeps the spinner visible.
+    async function playViaBlob(sharedSdk, obj, type) {
+      // Fallback for browsers without MediaSource, or recordings it can't
+      // stream: buffers the whole video first, so keep the spinner up.
       if (!cancelled) setStatus('downloading')
-      const stream = sdk.download(obj)
-      const blob = await new Response(stream).blob()
+      const blob = await new Response(sharedSdk.download(obj)).blob()
       if (!cancelled) {
-        objectUrl = URL.createObjectURL(blob)
+        objectUrl = URL.createObjectURL(type ? new Blob([blob], { type }) : blob)
         setVideoUrl(objectUrl)
         setStatus('ready')
       }
     }
 
     async function loadVideo() {
+      const link = parseShareUrl(window.location.search, window.location.hash)
+      if (link.kind === 'legacy') return fail(LEGACY_LINK_MESSAGE, false)
+      if (link.kind !== 'share') return fail(link.reason, false)
+
       try {
-        // Reassemble the full share URL (base + fragment) the same way Upload
-        // built it. See src/lib/shareLink.js for the round-trip contract.
-        const shareUrl = parseShareUrl(window.location.search, window.location.hash)
-
-        if (!shareUrl) {
-          if (!cancelled) { setError('No share link provided.'); setStatus('error') }
-          return
-        }
-
-        // Block browser-executable schemes that could run code if the SDK or any
-        // downstream handler ever treated the URL as a navigation target.
-        // We don't restrict to https-only because the Sia SDK may use its own
-        // URI scheme or the app may run against a local http indexer.
-        try {
-          const proto = new URL(shareUrl).protocol
-          if (proto === 'javascript:' || proto === 'data:' || proto === 'vbscript:') {
-            throw new Error('bad scheme')
-          }
-        } catch {
-          if (!cancelled) { setError('This share link is invalid.'); setStatus('error') }
-          return
-        }
-
         await initSdk()
-
-        let sdk
-        try {
-          sdk = await reconnect()
-        } catch {
-          if (!cancelled) setStatus('needsauth')
-          return
-        }
-
         if (!cancelled) setStatus('downloading')
 
-        const obj = await sdk.sharedObject(shareUrl)
+        const sharedSdk = await SharedSdk.connect(link.indexerUrl, link.seed)
+        if (cancelled) return
+        const obj = await sharedSdk.object(link.objectId)
+        if (cancelled) return
 
+        const recordedType = parseRecordingMetadata(obj.metadata()).mime
         const mime = pickStreamMime()
         if (mime) {
           try {
-            await playViaMSE(sdk, obj, mime)
+            await playViaMSE(sharedSdk, obj, mime)
             return
           } catch {
-            // Streaming didn't work — clean up and fall back to a plain blob.
+            // Streaming didn't work. Clean up and fall back to a plain blob.
             if (cancelled) return
             try { if (reader) await reader.cancel() } catch { /* already closed */ }
             reader = null
@@ -152,12 +119,9 @@ export default function Play() {
           }
         }
 
-        await playViaBlob(sdk, obj)
+        await playViaBlob(sharedSdk, obj, typeof recordedType === 'string' ? recordedType : '')
       } catch (e) {
-        if (!cancelled) {
-          setError(friendlyError(e))
-          setStatus('error')
-        }
+        fail(friendlyPlayError(e))
       }
     }
 
@@ -170,30 +134,21 @@ export default function Play() {
     }
   }, [retryCount])
 
-  function handleConnect() {
-    try {
-      sessionStorage.setItem(
-        'privrec_return_to',
-        window.location.pathname + window.location.search + window.location.hash
-      )
-    } catch { /* sessionStorage unavailable */ }
-    navigate('/signin')
-  }
-
+  // The watch page is a dark "theater" so the video is the focus.
   return (
-    <div className="flex min-h-screen flex-col bg-gray-50 text-gray-950">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <a href="/" aria-label="PrivRec home"><Logo /></a>
-          <span className="flex items-center gap-1.5 text-xs text-gray-400">
-            <IconLock size={12} />
+    <div className="flex min-h-screen flex-col bg-gray-950 text-white">
+      <header className="border-b border-white/10">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <a href="/" aria-label="PrivRec home" className="rounded-lg"><Logo inverse /></a>
+          <span className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-gray-300">
+            <IconLock size={12} className="text-accent-300" />
             End-to-end encrypted
           </span>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-4 px-4 py-8 sm:px-6">
-        <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-950 shadow-sm">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-5 px-4 py-8 sm:px-6">
+        <div className="flex aspect-video min-h-72 w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
           {status === 'ready' && videoUrl ? (
             <video
               src={videoUrl}
@@ -201,60 +156,46 @@ export default function Play() {
               autoPlay
               className="h-full w-full object-contain"
             />
-          ) : status === 'needsauth' ? (
-            <div className="max-w-sm space-y-4 px-6 text-center">
-              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-gray-300">
-                <IconLock size={18} />
-              </span>
-              <div className="space-y-1.5">
-                <p className="text-sm font-medium text-white">Connect your Sia account to watch</p>
-                <p className="text-xs leading-relaxed text-gray-400">
-                  This recording is end-to-end encrypted. You need your own Sia
-                  account to stream and decrypt it.
-                </p>
-              </div>
-              <button
-                onClick={handleConnect}
-                className="rounded-lg bg-white px-5 py-2.5 text-sm font-medium text-gray-900 transition-colors hover:bg-gray-200"
-              >
-                Connect account
-              </button>
-            </div>
           ) : status === 'error' ? (
-            <div className="max-w-sm space-y-4 px-6 text-center">
-              <p className="text-sm text-red-400">{error}</p>
-              <div className="space-y-2">
-                <button
-                  onClick={() => {
-                    setStatus('loading')
-                    setError('')
-                    setVideoUrl('')
-                    setRetryCount(c => c + 1)
-                  }}
-                  className="rounded-lg bg-white px-5 py-2.5 text-sm font-medium text-gray-900 transition-colors hover:bg-gray-200"
-                >
-                  Try again
-                </button>
-                <a href="/" className="block text-xs text-gray-400 underline underline-offset-2 hover:text-gray-200">
+            <div role="alert" className="max-w-sm space-y-4 px-6 text-center">
+              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-red-500/10 text-red-400">
+                <IconAlert size={20} />
+              </span>
+              <p className="text-sm leading-relaxed text-gray-200">{failure.message}</p>
+              <div className="flex flex-col items-center gap-3">
+                {failure.canRetry && (
+                  <Button
+                    variant="inverse"
+                    onClick={() => {
+                      setStatus('loading')
+                      setVideoUrl('')
+                      setRetryCount(c => c + 1)
+                    }}
+                  >
+                    <IconRefresh size={14} />
+                    Try again
+                  </Button>
+                )}
+                <a href="/" className="rounded text-xs text-gray-400 underline underline-offset-2 hover:text-white">
                   Go to home page
                 </a>
               </div>
             </div>
           ) : (
-            <div className="space-y-3 text-center">
-              <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-gray-600 border-t-white" />
-              <p className="text-sm text-gray-300">
+            <div role="status" className="space-y-3 text-center">
+              <Spinner className="h-8 w-8 text-white" />
+              <p className="text-sm font-medium text-gray-200">
                 {status === 'downloading' ? 'Decrypting and loading video...' : 'Initializing...'}
               </p>
               {status === 'downloading' && (
-                <p className="text-xs text-gray-500">This may take a moment for large files</p>
+                <p className="text-xs text-gray-400">This may take a moment for large files</p>
               )}
             </div>
           )}
         </div>
 
         {status === 'ready' && (
-          <p className="text-center text-xs text-gray-400">
+          <p className="text-center text-sm text-gray-400">
             This video is end-to-end encrypted. Only people with this link can watch it.
           </p>
         )}

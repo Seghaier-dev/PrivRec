@@ -1,30 +1,37 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { hardReset } from '../lib/sia'
-import { IconUser } from './icons'
+import { IconUser, IconVideo, IconLibrary, IconSettings, IconLogOut } from './icons'
+import logo from '../assets/logo.png'
+import logoInverse from '../assets/logo-inverse.png'
 
-// Wordmark + record-dot glyph. Pure markup, no image asset to load.
-export function Logo() {
+// The PrivRec wordmark. `inverse` swaps in white and light-violet letters so it
+// reads on dark backgrounds.
+export function Logo({ inverse = false }) {
   return (
-    <span className="inline-flex items-center gap-2 select-none">
-      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-gray-900">
-        <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
-      </span>
-      <span className="text-[15px] font-semibold tracking-tight text-gray-900">PrivRec</span>
-    </span>
+    <img
+      src={inverse ? logoInverse : logo}
+      alt="PrivRec"
+      width={800}
+      height={123}
+      draggable="false"
+      className="block h-4 w-auto shrink-0 select-none sm:h-5"
+    />
   )
 }
 
-function NavLink({ to, children }) {
+function NavLink({ to, Icon, children }) {
   const { pathname } = useLocation()
   const active = pathname === to
   return (
     <Link
       to={to}
-      className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-        active ? 'bg-gray-100 text-gray-900' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+      aria-current={active ? 'page' : undefined}
+      className={`flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
+        active ? 'bg-gray-100 text-gray-950' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-950'
       }`}
     >
+      <Icon size={15} className={active ? 'text-accent-600' : 'text-gray-400'} />
       {children}
     </Link>
   )
@@ -32,7 +39,7 @@ function NavLink({ to, children }) {
 
 // Shared chrome for every signed-in page: logo, primary nav, account menu.
 // `children` slots extra page-specific content (e.g. the recording indicator)
-// between the nav and the account menu.
+// before the account menu.
 export default function AppHeader({ children }) {
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -42,8 +49,15 @@ export default function AppHeader({ children }) {
     function handleClickOutside(e) {
       if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false)
     }
+    function handleEscape(e) {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleEscape)
+    }
   }, [])
 
   function handleLogout() {
@@ -52,38 +66,41 @@ export default function AppHeader({ children }) {
   }
 
   return (
-    <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/90 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
-        <Link to="/record" aria-label="PrivRec home">
-          <Logo />
-        </Link>
-
-        <div className="flex items-center gap-2">
-          {children}
-          <nav className="hidden items-center gap-1 sm:flex">
-            <NavLink to="/record">Record</NavLink>
-            <NavLink to="/history">Library</NavLink>
+    <header className="sticky top-0 z-20 border-b border-gray-200/80 bg-white/85 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="flex items-center gap-8">
+          <Link to="/record" aria-label="PrivRec home" className="rounded-lg">
+            <Logo />
+          </Link>
+          <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
+            <NavLink to="/record" Icon={IconVideo}>Record</NavLink>
+            <NavLink to="/history" Icon={IconLibrary}>Library</NavLink>
           </nav>
+        </div>
 
-          <div className="relative ml-1" ref={menuRef}>
+        <div className="flex items-center gap-3">
+          {children}
+          <div className="relative" ref={menuRef}>
             <button
+              type="button"
               onClick={() => setMenuOpen(o => !o)}
               aria-label="Account menu"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700"
+              aria-expanded={menuOpen}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-card transition-colors hover:border-gray-300 hover:text-gray-950"
             >
-              <IconUser size={15} />
+              <IconUser size={16} />
             </button>
             {menuOpen && (
-              <div className="absolute right-0 mt-2 w-44 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-lg shadow-gray-950/5">
+              <div className="absolute right-0 mt-2 w-52 rounded-xl border border-gray-200 bg-white p-1.5 shadow-float">
                 <div className="sm:hidden">
-                  <MenuItem onClick={() => navigate('/record')}>Record</MenuItem>
-                  <MenuItem onClick={() => navigate('/history')}>Library</MenuItem>
-                  <div className="my-1 border-t border-gray-100" />
+                  <MenuItem Icon={IconVideo} onClick={() => navigate('/record')}>Record</MenuItem>
+                  <MenuItem Icon={IconLibrary} onClick={() => navigate('/history')}>Library</MenuItem>
+                  <div className="my-1.5 border-t border-gray-100" />
                 </div>
-                <MenuItem onClick={() => navigate('/account')}>Account</MenuItem>
-                <MenuItem onClick={() => navigate('/settings')}>Settings</MenuItem>
-                <div className="my-1 border-t border-gray-100" />
-                <MenuItem danger onClick={handleLogout}>Disconnect</MenuItem>
+                <MenuItem Icon={IconUser} onClick={() => navigate('/account')}>Account</MenuItem>
+                <MenuItem Icon={IconSettings} onClick={() => navigate('/settings')}>Settings</MenuItem>
+                <div className="my-1.5 border-t border-gray-100" />
+                <MenuItem Icon={IconLogOut} danger onClick={handleLogout}>Disconnect</MenuItem>
               </div>
             )}
           </div>
@@ -93,14 +110,16 @@ export default function AppHeader({ children }) {
   )
 }
 
-function MenuItem({ children, onClick, danger = false }) {
+function MenuItem({ Icon, children, onClick, danger = false }) {
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`block w-full px-4 py-2 text-left text-sm transition-colors hover:bg-gray-50 ${
-        danger ? 'text-red-600' : 'text-gray-700'
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium transition-colors ${
+        danger ? 'text-red-600 hover:bg-red-50' : 'text-gray-700 hover:bg-gray-100'
       }`}
     >
+      <Icon size={15} className={danger ? '' : 'text-gray-400'} />
       {children}
     </button>
   )

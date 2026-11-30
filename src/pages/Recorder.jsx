@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useRecorder } from '../hooks/useRecorder'
 import AppHeader from '../components/AppHeader'
+import { Alert, Badge, Button, Card, PageHeader } from '../components/ui'
 import {
   IconCamera,
   IconMonitor,
@@ -11,17 +12,25 @@ import {
   IconLock,
   IconVideo,
   IconLink,
+  IconRefresh,
+  IconUpload,
 } from '../components/icons'
 
 const MODES = [
-  { id: 'camera', label: 'Camera', Icon: IconCamera },
-  { id: 'screen', label: 'Screen', Icon: IconMonitor },
-  { id: 'pip', label: 'Screen + Camera', Icon: IconPip },
+  { id: 'camera', label: 'Camera', short: 'Camera', Icon: IconCamera },
+  { id: 'screen', label: 'Screen', short: 'Screen', Icon: IconMonitor },
+  { id: 'pip', label: 'Screen + Camera', short: 'Both', Icon: IconPip },
+]
+
+const TRUST_POINTS = [
+  { Icon: IconLock, text: 'Encrypted locally before upload' },
+  { Icon: IconVideo, text: 'Stored on the Sia network' },
+  { Icon: IconLink, text: 'Share links that expire' },
 ]
 
 function DeviceSelect({ label, Icon, value, onChange, options, fallback }) {
   return (
-    <label className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-gray-200 bg-white px-3 py-2 transition-colors focus-within:border-gray-400 hover:border-gray-300">
+    <label className="flex h-11 min-w-0 shrink-0 items-center sm:shrink sm:flex-1 gap-2.5 rounded-lg border border-gray-200 bg-white px-3 transition focus-within:border-accent-500 focus-within:ring-4 focus-within:ring-accent-100 hover:border-gray-300 sm:max-w-60">
       <Icon size={16} className="shrink-0 text-gray-400" />
       <span className="sr-only">{label}</span>
       <select
@@ -148,203 +157,182 @@ export default function Recorder() {
   }
 
   const activeMode = MODES.find(m => m.id === mode)
+  const showDevices = mode === 'camera' || mode === 'pip'
+  const idle = !recording && !blob
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-gray-950">
       <AppHeader>
         {recording && (
-          <div className="mr-2 flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-3 py-1">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />
-            <span className="text-xs font-medium tabular-nums text-red-700">{formattedTime}</span>
-          </div>
+          <Badge tone="danger" dot>
+            <span className="tabular-nums">REC {formattedTime}</span>
+          </Badge>
         )}
         {blob && !recording && (
-          <div className="mr-2 flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            <span className="text-xs font-medium text-emerald-700">
-              Ready · {(blob.size / (1024 * 1024)).toFixed(1)} MB
-            </span>
-          </div>
+          <Badge tone="success" dot>
+            Ready · {(blob.size / (1024 * 1024)).toFixed(1)} MB
+          </Badge>
         )}
       </AppHeader>
 
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-5 px-4 py-8 sm:px-6">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6">
 
-        {/* Heading */}
-        {!recording && (
-          <div className="text-center">
-            <h1 className="text-xl font-semibold tracking-tight">
-              {blob ? 'Review your recording' : 'New recording'}
-            </h1>
-            <p className="mt-1 text-sm text-gray-500">
-              {blob
+        <PageHeader
+          title={recording ? 'Recording in progress' : blob ? 'Review your recording' : 'New recording'}
+          description={
+            recording
+              ? 'Stop when you’re done. You can review it before uploading.'
+              : blob
                 ? 'Watch it back, then upload or record again.'
-                : 'Everything is encrypted in your browser before upload.'}
-            </p>
-          </div>
-        )}
+                : 'Everything is encrypted in your browser before upload.'
+          }
+        >
+          {/* Mode selector */}
+          {idle && (
+            <div role="group" aria-label="Recording mode" className="flex rounded-xl bg-gray-200/60 p-1">
+              {MODES.map(({ id, label, short, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setMode(id)}
+                  aria-pressed={mode === id}
+                  aria-label={label}
+                  className={`flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition-all ${
+                    mode === id
+                      ? 'bg-white text-gray-950 shadow-card'
+                      : 'text-gray-600 hover:text-gray-950'
+                  }`}
+                >
+                  <Icon size={15} className={mode === id ? 'text-accent-600' : ''} />
+                  <span className="sm:hidden">{short}</span>
+                  <span className="hidden sm:inline">{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </PageHeader>
 
-        {/* Mode selector */}
-        {!recording && !blob && (
-          <div className="mx-auto inline-flex rounded-lg border border-gray-200 bg-gray-100 p-1">
-            {MODES.map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                onClick={() => setMode(id)}
-                className={`flex items-center gap-2 rounded-md px-3.5 py-1.5 text-sm font-medium transition-all ${
-                  mode === id
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-800'
-                }`}
-              >
-                <Icon size={15} />
-                <span className="hidden sm:inline">{label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {error && <Alert>{error}</Alert>}
 
-        {/* Stage */}
-        <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-gray-200 bg-gray-950 shadow-sm">
-          {recording ? (
-            <>
+        {/* Studio: stage on top, controls docked underneath */}
+        <Card className={`overflow-hidden ${recording ? 'border-red-300 ring-4 ring-red-100' : ''}`}>
+          <div className="relative aspect-video max-h-[calc(100dvh-19rem)] min-h-52 w-full bg-gray-950">
+            {recording ? (
+              <>
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="h-full w-full object-contain"
+                />
+                <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-gray-950/75 px-3 py-1.5 backdrop-blur-sm">
+                  <span className="h-2 w-2 rounded-full bg-red-500 motion-safe:animate-pulse" />
+                  <span className="text-xs font-semibold tabular-nums text-white">{formattedTime}</span>
+                </div>
+              </>
+            ) : blobUrl ? (
+              <video src={blobUrl} controls className="h-full w-full object-contain" />
+            ) : previewOn ? (
               <video
-                ref={videoRef}
+                ref={previewVideoRef}
                 autoPlay
                 muted
                 playsInline
                 className="h-full w-full object-contain"
               />
-              <div className="absolute left-3 top-3 flex items-center gap-2 rounded-md bg-gray-950/70 px-2.5 py-1 backdrop-blur-sm">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />
-                <span className="text-xs font-medium tabular-nums text-white">{formattedTime}</span>
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/5 text-gray-300 ring-1 ring-inset ring-white/10">
+                  {activeMode && <activeMode.Icon size={24} />}
+                </span>
+                <p className="text-sm text-gray-400">
+                  {mode === 'camera'
+                    ? 'Camera preview will appear here'
+                    : 'You’ll pick what to share when recording starts'}
+                </p>
               </div>
-            </>
-          ) : blobUrl ? (
-            <video src={blobUrl} controls className="h-full w-full object-contain" />
-          ) : previewOn ? (
-            <video
-              ref={previewVideoRef}
-              autoPlay
-              muted
-              playsInline
-              className="h-full w-full object-contain"
-            />
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-gray-500">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/5">
-                {activeMode && <activeMode.Icon size={20} />}
-              </span>
-              <p className="text-sm">
-                {mode === 'camera'
-                  ? 'Camera preview will appear here'
-                  : 'You\u2019ll pick what to share when recording starts'}
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* Device selectors — shown when the camera is involved (camera & PiP modes) */}
-        {(mode === 'camera' || mode === 'pip') && !recording && !blob && (
-          <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
-            <DeviceSelect
-              label="Camera"
-              Icon={IconCamera}
-              value={selectedCamera}
-              onChange={e => setSelectedCamera(e.target.value)}
-              options={devices.cameras}
-              fallback="Default camera"
-            />
-            <DeviceSelect
-              label="Microphone"
-              Icon={IconMic}
-              value={selectedMic}
-              onChange={e => setSelectedMic(e.target.value)}
-              options={devices.mics}
-              fallback="Default microphone"
-            />
+            )}
           </div>
-        )}
 
-        {/* Controls */}
-        <div className="flex items-center justify-center gap-3">
-          {!recording && !blob && (
-            <button
-              onClick={handleStart}
-              className="group flex items-center gap-2.5 rounded-full bg-gray-900 py-2.5 pl-3 pr-5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-gray-800"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-red-500 transition-transform group-hover:scale-110">
-                <span className="h-2 w-2 rounded-full bg-white" />
-              </span>
-              Start recording
-            </button>
-          )}
+          <div className="flex flex-col gap-3 border-t border-gray-200 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+            {/* Left side: device selectors, or the status of the current take */}
+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
+              {idle && showDevices && (
+                <>
+                  <DeviceSelect
+                    label="Camera"
+                    Icon={IconCamera}
+                    value={selectedCamera}
+                    onChange={e => setSelectedCamera(e.target.value)}
+                    options={devices.cameras}
+                    fallback="Default camera"
+                  />
+                  <DeviceSelect
+                    label="Microphone"
+                    Icon={IconMic}
+                    value={selectedMic}
+                    onChange={e => setSelectedMic(e.target.value)}
+                    options={devices.mics}
+                    fallback="Default microphone"
+                  />
+                </>
+              )}
+              {idle && !showDevices && (
+                <p className="px-1 text-sm text-gray-600">Your browser will ask which screen to share.</p>
+              )}
+              {recording && (
+                <p role="status" className="flex items-center gap-2 px-1 text-sm font-medium text-gray-700">
+                  <span className="h-2 w-2 rounded-full bg-red-500 motion-safe:animate-pulse" />
+                  Recording
+                </p>
+              )}
+              {blob && !recording && (
+                <p className="px-1 text-sm text-gray-600">Not uploaded yet.</p>
+              )}
+            </div>
 
-          {recording && (
-            <button
-              onClick={stopRecording}
-              className="flex items-center gap-2.5 rounded-full bg-red-600 py-2.5 pl-3 pr-5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-red-700"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/20">
-                <span className="h-2 w-2 rounded-[2px] bg-white" />
-              </span>
-              Stop recording
-            </button>
-          )}
+            <div className="flex shrink-0 items-center gap-2">
+              {idle && (
+                <Button size="lg" className="w-full sm:w-auto" onClick={handleStart}>
+                  <span className="h-2.5 w-2.5 rounded-full bg-red-500 ring-4 ring-red-500/25" />
+                  Start recording
+                </Button>
+              )}
 
-          {blob && (
-            <>
-              <button
-                onClick={reset}
-                className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-              >
-                Record again
-              </button>
-              <button
-                onClick={() => navigate('/upload', { state: { blob } })}
-                className="rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-gray-800"
-              >
-                Upload & share
-              </button>
-            </>
-          )}
-        </div>
+              {recording && (
+                <Button variant="danger" size="lg" className="w-full sm:w-auto" onClick={stopRecording}>
+                  <span className="h-2.5 w-2.5 rounded-[2px] bg-white" />
+                  Stop recording
+                </Button>
+              )}
 
-        {error && (
-          <p className="text-center text-sm text-red-600">{error}</p>
-        )}
+              {blob && (
+                <>
+                  <Button variant="secondary" size="lg" className="flex-1" onClick={reset}>
+                    <IconRefresh size={15} />
+                    Record again
+                  </Button>
+                  <Button size="lg" className="flex-1" onClick={() => navigate('/upload', { state: { blob } })}>
+                    <IconUpload size={15} />
+                    Upload & share
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </Card>
 
         {/* Trust strip */}
-        {!recording && !blob && (
-          <div className="mt-2 grid gap-3 sm:grid-cols-3">
-            <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
-                <IconLock size={15} />
-              </span>
-              <p className="text-xs leading-snug text-gray-500">
-                <span className="font-medium text-gray-700">Encrypted locally</span>
-                <br />before anything uploads
-              </p>
-            </div>
-            <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
-                <IconVideo size={15} />
-              </span>
-              <p className="text-xs leading-snug text-gray-500">
-                <span className="font-medium text-gray-700">Stored on Sia</span>
-                <br />decentralized, no central server
-              </p>
-            </div>
-            <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
-                <IconLink size={15} />
-              </span>
-              <p className="text-xs leading-snug text-gray-500">
-                <span className="font-medium text-gray-700">Expiring links</span>
-                <br />you decide how long they live
-              </p>
-            </div>
-          </div>
+        {idle && (
+          <ul className="flex flex-col items-center justify-center gap-x-8 gap-y-2 pt-1 text-sm text-gray-600 sm:flex-row">
+            {TRUST_POINTS.map(({ Icon, text }) => (
+              <li key={text} className="flex items-center gap-2">
+                <Icon size={15} className="text-gray-400" />
+                {text}
+              </li>
+            ))}
+          </ul>
         )}
 
       </main>

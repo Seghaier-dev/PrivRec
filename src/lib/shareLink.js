@@ -1,25 +1,60 @@
-// Helpers for turning a Sia share URL into a /play link and back again.
+// Share links for recordings, in the sharing-key format (PrivRec v2):
 //
-// A Sia share URL can carry its decryption secret in the URL *fragment* (#...),
-// which browsers never send to a server. We keep that fragment intact end-to-end:
-// the object base + query string goes into the ?share= query param, and the
-// fragment stays a fragment. Upload builds the link with buildPlayUrl(); Play
-// reads it back with parseShareUrl(). Keeping both sides in one file means the
-// round-trip can't silently drift apart.
+//   <origin>/play?indexer=<indexer url>&id=<object id>#<seed>
+//
+// The seed is a sharing key's whole credential, so it lives in the URL
+// fragment, which browsers never send to a server. The indexer and object id
+// are not secret: they tell the recipient's browser where to connect and what
+// to download. Upload and History build links with buildPlayUrl(); Play reads
+// them back with parseShareUrl(). Keeping both sides in one file means the
+// round trip can't silently drift apart.
 
-// Build the shareable /play URL from a raw Sia share URL.
-export function buildPlayUrl(shareUrl, origin = window.location.origin) {
-  const hashIndex = shareUrl.indexOf('#')
-  const base = hashIndex === -1 ? shareUrl : shareUrl.slice(0, hashIndex)
-  const fragment = hashIndex === -1 ? '' : shareUrl.slice(hashIndex)
-  return origin + '/play?share=' + encodeURIComponent(base) + fragment
+import { validateIndexerUrl } from './indexer.js'
+
+const SEED_PATTERN = /^[0-9a-f]{64}$/i
+const OBJECT_ID_PATTERN = /^[0-9a-f]{1,128}$/i
+
+// A sharing key seed is 32 bytes, written as 64 hex characters.
+export function isValidSeed(seed) {
+  return typeof seed === 'string' && SEED_PATTERN.test(seed)
 }
 
-// Reverse of buildPlayUrl: reassemble the original Sia share URL from a /play
-// location's search string and hash. Returns '' when there's no share param.
+// Build the shareable /play URL for one recording.
+export function buildPlayUrl({ indexerUrl, objectId, seed }, origin = window.location.origin) {
+  if (!isValidSeed(seed)) throw new Error('Invalid sharing key seed.')
+  if (!OBJECT_ID_PATTERN.test(objectId)) throw new Error('Invalid recording id.')
+  const params = new URLSearchParams({ indexer: indexerUrl, id: objectId })
+  return `${origin}/play?${params.toString()}#${seed.toLowerCase()}`
+}
+
+// Reverse of buildPlayUrl, from a location's search string and hash.
+// Returns one of:
+//   { kind: 'share', indexerUrl, objectId, seed }   a valid v2 link
+//   { kind: 'legacy' }                              a link from before v2
+//   { kind: 'invalid', reason }                     anything else
 export function parseShareUrl(search, hash) {
   const params = new URLSearchParams(search)
-  const base = params.get('share')
-  if (!base) return ''
-  return hash ? base + hash : base
+
+  // Links from the old signed-URL flow carried ?share=<url>.
+  if (params.has('share') && !params.has('id')) return { kind: 'legacy' }
+
+  const indexerUrl = params.get('indexer')
+  const objectId = params.get('id')
+  const seed = (hash || '').replace(/^#/, '')
+
+  if (!indexerUrl || !objectId || !seed) {
+    return { kind: 'invalid', reason: 'This share link is incomplete.' }
+  }
+  // The indexer comes from the link, so it gets the same check as one typed
+  // into Settings: HTTPS only, plain HTTP for localhost.
+  if (validateIndexerUrl(indexerUrl)) {
+    return { kind: 'invalid', reason: 'This share link points to an invalid indexer.' }
+  }
+  if (!OBJECT_ID_PATTERN.test(objectId)) {
+    return { kind: 'invalid', reason: 'This share link has an invalid recording id.' }
+  }
+  if (!isValidSeed(seed)) {
+    return { kind: 'invalid', reason: 'This share link has an invalid key.' }
+  }
+  return { kind: 'share', indexerUrl, objectId, seed: seed.toLowerCase() }
 }

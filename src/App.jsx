@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { initSdk, hasStoredKey } from './lib/sia'
+import { Logo } from './components/AppHeader'
+import { Alert, Button, Spinner } from './components/ui'
 import Landing from './pages/Landing'
 import Onboarding from './pages/Onboarding'
 import Recorder from './pages/Recorder'
@@ -29,19 +31,20 @@ function App() {
 
   if (!ready) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 text-gray-950">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-gray-50 px-4 text-gray-950">
+        <Logo />
         {initError ? (
-          <div className="space-y-3 text-center">
-            <p className="text-sm text-red-600">{initError}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className="text-sm text-gray-400 underline underline-offset-2 hover:text-gray-600"
-            >
+          <div className="flex max-w-sm flex-col items-center gap-4">
+            <Alert>{initError}</Alert>
+            <Button variant="secondary" onClick={() => window.location.reload()}>
               Refresh page
-            </button>
+            </Button>
           </div>
         ) : (
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-gray-300 border-t-gray-900" />
+          <div role="status" className="text-gray-400">
+            <Spinner />
+            <span className="sr-only">Loading</span>
+          </div>
         )}
       </div>
     )
@@ -57,9 +60,8 @@ function App() {
         <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
         <Route path="/account" element={<RequireAuth><Account /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
-        {/* /play is intentionally unauthenticated at the route level — anyone with
-            a share link can reach it. Play.jsx itself redirects to onboarding if
-            reconnect() fails, since decryption requires a Sia account. */}
+        {/* /play is public: anyone with a share link can watch. The link's
+            sharing key seed is the only credential, so no Sia account is needed. */}
         <Route path="/play" element={<Play />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

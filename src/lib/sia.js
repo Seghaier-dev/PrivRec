@@ -3,7 +3,8 @@ import {
   Builder,
   generateRecoveryPhrase,
   validateRecoveryPhrase,
-  initSia
+  initSia,
+  SharingKey,
 } from '@siafoundation/sia-storage'
 import {
   saveEncryptedKey,
@@ -138,6 +139,65 @@ export async function reconnect() {
 export function getSdk() {
   if (!sdk) throw new Error('Not connected to Sia')
   return sdk
+}
+
+// Sharing (SDK 0.1+). Each recording gets its own sharing key, because a key's
+// seed unlocks everything attached to it. The seed is the whole credential a
+// recipient needs: with it, SharedSdk reads the object without a Sia account,
+// and downloads are billed to the sender.
+
+// Creates a sharing key for one recording and attaches the recording to it.
+// `expiresAt` null means the key never expires. Returns the seed (64 hex
+// characters) and the indexer the recipient must connect to.
+export async function createShareForRecording(obj, expiresAt) {
+  const s = getSdk()
+  const key = await s.createSharingKey(obj.id(), expiresAt ?? undefined)
+  try {
+    await s.shareObject(key, obj)
+    return { seed: key.seed(), indexerUrl: loadIndexerUrl() }
+  } catch (e) {
+    // Don't leave an empty key behind if attaching failed.
+    await s.revokeSharingKey(key).catch(() => {})
+    throw e
+  } finally {
+    key.free()
+  }
+}
+
+// Saves a recording's sharing key in its encrypted metadata, so the library can
+// rebuild the link later, and pushes the change to the indexer. `meta` is the
+// recording's current metadata object; the result replaces it.
+//
+// The object is attached to the key again afterwards. shareObject re-seals the
+// object's keys for the recipient, and re-attaching is documented as safe, so
+// this guarantees the recipient sees the metadata as it is now.
+export async function saveShareInMetadata(obj, meta, { seed, expiresAt }) {
+  const next = {
+    ...meta,
+    shareSeed: seed,
+    shareExpiresAt: expiresAt ? expiresAt.toISOString() : null,
+  }
+  const s = getSdk()
+  obj.updateMetadata(new TextEncoder().encode(JSON.stringify(next)))
+  await s.updateObjectMetadata(obj)
+  const key = SharingKey.fromSeed(seed)
+  try {
+    await s.shareObject(key, obj)
+  } finally {
+    key.free()
+  }
+  return next
+}
+
+// Revokes a recording's sharing key, so links built from `seedHex` stop
+// working. Downloads already in flight can keep reading for a few minutes.
+export async function revokeShareForRecording(seedHex) {
+  const key = SharingKey.fromSeed(seedHex)
+  try {
+    await getSdk().revokeSharingKey(key)
+  } finally {
+    key.free()
+  }
 }
 
 export function saveAppKey(bytes) {

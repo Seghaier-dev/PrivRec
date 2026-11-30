@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { listRecordings, parseRecordingMetadata, formatBytes } from './recordings'
+import { listRecordings, parseRecordingMetadata, formatBytes, shareFromMetadata } from './recordings'
 
 // ---------------------------------------------------------------------------
 // Test doubles — a minimal PinnedObject-ish handle and an sdk with an event log.
@@ -126,6 +126,42 @@ describe('listRecordings', () => {
   it('returns [] for an empty event log', async () => {
     const recs = await listRecordings(fakeSdk([]))
     expect(recs).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// shareFromMetadata — sharing key stored with a recording
+// ---------------------------------------------------------------------------
+
+describe('shareFromMetadata', () => {
+  const seed = 'ab'.repeat(32)
+
+  it('reads the seed and expiry written at upload time', () => {
+    expect(shareFromMetadata({ shareSeed: seed, shareExpiresAt: '2026-12-01T00:00:00Z' })).toEqual({
+      seed,
+      expiresAt: new Date('2026-12-01T00:00:00Z'),
+    })
+  })
+
+  it('treats a missing expiry as never expiring', () => {
+    expect(shareFromMetadata({ shareSeed: seed })).toEqual({ seed, expiresAt: null })
+    expect(shareFromMetadata({ shareSeed: seed, shareExpiresAt: 'garbage' }).expiresAt).toBeNull()
+  })
+
+  it('returns no seed for legacy or malformed metadata', () => {
+    expect(shareFromMetadata({})).toEqual({ seed: null, expiresAt: null })
+    expect(shareFromMetadata({ shareSeed: 'short' }).seed).toBeNull()
+    expect(shareFromMetadata({ shareSeed: 42 }).seed).toBeNull()
+  })
+
+  it('is attached to listed recordings', async () => {
+    const sdk = fakeSdk([
+      { id: 'a', deleted: false, updatedAt: new Date('2026-01-01'), object: fakeObject({ name: 'New', shareSeed: seed }) },
+      { id: 'b', deleted: false, updatedAt: new Date('2026-01-02'), object: fakeObject({ name: 'Legacy' }) },
+    ])
+    const recs = await listRecordings(sdk)
+    expect(recs.find(r => r.id === 'a').share.seed).toBe(seed)
+    expect(recs.find(r => r.id === 'b').share.seed).toBeNull()
   })
 })
 

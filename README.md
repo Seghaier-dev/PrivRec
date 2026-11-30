@@ -18,11 +18,35 @@ end-to-end encrypted and only people you send the link to can watch them.
    which camera/mic to use with a live preview before you start.
 3. **Upload & share.** The recording is encrypted, uploaded to Sia, and you get
    a link. Choose how long it stays alive (1 hour up to "never").
-4. **Watch.** Anyone with the link and a Sia account can stream and decrypt the
-   video. The page streams it as it downloads so playback starts quickly.
+4. **Watch.** Anyone with the link can stream and decrypt the video. **Viewers
+   don't need a Sia account.** The page streams it as it downloads so playback
+   starts quickly.
 5. **Manage.** The "My recordings" dashboard lists everything you've uploaded
-   with account storage stats. From there you can mint a fresh share link for
-   any recording (with its own expiry) or delete recordings you no longer need.
+   with account storage stats. From there you can copy a recording's link,
+   create a new one once it has expired, or delete recordings you no longer
+   need.
+
+### Sharing keys
+
+Each recording gets its own **sharing key** (sia-storage 0.1+), which replaces
+the signed share URLs PrivRec used before v2. A share link looks like:
+
+```
+https://<your-host>/play?indexer=<indexer url>&id=<recording id>#<seed>
+```
+
+- The **seed** (64 hex characters) is the key's whole credential. It sits in the
+  URL fragment, which browsers never send to a server. Anyone holding the link
+  can watch that one recording, and nothing else in your account.
+- The seed is also kept in the recording's encrypted metadata, so the dashboard
+  can show the same link again later.
+- **Revocation works.** Deleting a recording revokes its sharing key first, so
+  its link stops working. A download already in progress can keep reading for
+  up to five minutes.
+- **Downloads are paid for by the sender.** A viewer reads through your sharing
+  key, so their traffic is billed to your Sia account.
+- Links created before v2 (`/play?share=...`) no longer work. The watch page
+  says so and asks the viewer to request a new link.
 
 ## Tech
 
@@ -106,7 +130,8 @@ src/
     sia.js             Sia SDK wrapper: connect, reconnect, upload, share
     recordings.js      recording history: event-log replay, metadata, sizes
     keyStore.js        encrypted-at-rest storage for the App Key
-    shareLink.js       build and parse share-link URLs
+    shareLink.js       build and parse share-link URLs (indexer, id, seed)
+    playError.js       readable messages for the watch page
     redirect.js        open-redirect / URL scheme validation
     indexer.js         indexer URL validation (HTTPS-only, localhost exception)
   pages/

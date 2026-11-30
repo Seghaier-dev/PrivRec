@@ -6,7 +6,21 @@
 // log: later events for the same id win, and a delete event removes the id.
 // That's what listRecordings() does, a page at a time.
 
+import { isValidSeed } from './shareLink.js'
+
 const PAGE_SIZE = 100
+
+// The sharing key stored with a recording at upload time (v2+). Recordings
+// uploaded before v2, or with garbled metadata, have none: { seed: null }.
+// `expiresAt` is null when the key never expires.
+export function shareFromMetadata(meta) {
+  if (!isValidSeed(meta.shareSeed)) return { seed: null, expiresAt: null }
+  const expires = meta.shareExpiresAt ? new Date(meta.shareExpiresAt) : null
+  return {
+    seed: meta.shareSeed.toLowerCase(),
+    expiresAt: expires && !Number.isNaN(expires.getTime()) ? expires : null,
+  }
+}
 
 // Decode the metadata bytes we wrote at upload time (see Upload.jsx).
 // Anything unexpected — empty, not JSON, not an object — comes back as {}
@@ -51,6 +65,9 @@ export async function listRecordings(sdk) {
       date: meta.date ? new Date(meta.date) : object.createdAt(),
       size: typeof meta.size === 'number' ? meta.size : object.size(),
       mime: typeof meta.mime === 'string' ? meta.mime : 'video/webm',
+      // Kept so a share update can rewrite the metadata without losing fields.
+      meta,
+      share: shareFromMetadata(meta),
     })
   }
   recordings.sort((a, b) => b.date - a.date)
