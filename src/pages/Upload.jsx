@@ -111,9 +111,17 @@ function UploadStatus({ stage, label, percent, sentBytes, totalBytes }) {
         />
       </div>
       {stage === 'sending' && (
-        <p className="text-xs tabular-nums text-gray-600">
-          {formatBytes(sentBytes)} of {formatBytes(totalBytes)} sent to storage hosts
-        </p>
+        <div className="space-y-1 text-xs text-gray-600">
+          <p className="tabular-nums">
+            {formatBytes(sentBytes)} of {formatBytes(totalBytes)} confirmed by storage hosts
+          </p>
+          {sentBytes === 0 && (
+            <p className="text-gray-500">
+              Your data is being sent. Sia confirms it in 4 MB pieces, so this number
+              only moves once a whole piece has arrived.
+            </p>
+          )}
+        </div>
       )}
       {hint && <Alert tone="warning">{hint}</Alert>}
       <p className="text-xs text-gray-500">Keep this tab open until the upload finishes.</p>
