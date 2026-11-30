@@ -91,7 +91,7 @@ export default function Onboarding() {
     setError('')
     setLoading(true)
     try {
-      await completeRegistration()
+      await completeRegistration({ existingPhrase: tab === 'existing' })
       setPhrase('')
       const to = consumeReturnTo()
       if (to) { window.location.href = to } else { navigate('/record') }

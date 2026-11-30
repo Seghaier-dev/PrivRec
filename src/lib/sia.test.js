@@ -143,3 +143,57 @@ describe('connectWithPhrase — approval URL validation', () => {
       .rejects.toThrow('invalid approval URL')
   })
 })
+
+// ---------------------------------------------------------------------------
+// Tests: completeRegistration refuses a wrong phrase for a returning user
+// ---------------------------------------------------------------------------
+
+describe('completeRegistration — returning phrase check', () => {
+  async function setup({ reconnecting, matches }) {
+    vi.resetModules()
+    const register = vi.fn(async () => ({ appKey: () => ({ export: () => new Uint8Array(32) }) }))
+    vi.doMock('@siafoundation/sia-storage', () => ({
+      AppKey: class {},
+      Builder: class {
+        requestConnection = vi.fn(async () => {})
+        responseUrl = vi.fn(() => 'https://sia.storage/approve?token=abc')
+        waitForApproval = vi.fn(async () => {})
+        reconnecting = vi.fn(() => reconnecting)
+        matchesExistingAppKey = vi.fn(async () => matches)
+        register = register
+      },
+      generateRecoveryPhrase: () => 'word '.repeat(12).trim(),
+      validateRecoveryPhrase: vi.fn(),
+      initSia: vi.fn(async () => {}),
+    }))
+    vi.doMock('./keyStore.js', () => ({
+      saveEncryptedKey: vi.fn(async () => {}),
+      loadEncryptedKey: vi.fn(async () => null),
+      hasEncryptedKey: vi.fn(() => false),
+      clearEncryptedKey: vi.fn(),
+    }))
+    const sia = await import('./sia.js')
+    await sia.initSdk()
+    await sia.connectWithPhrase('word '.repeat(12).trim())
+    return { sia, register }
+  }
+
+  it('does not register a phrase that does not match the existing account', async () => {
+    const { sia, register } = await setup({ reconnecting: true, matches: false })
+    await expect(sia.completeRegistration({ existingPhrase: true }))
+      .rejects.toMatchObject({ code: sia.PHRASE_MISMATCH })
+    expect(register).not.toHaveBeenCalled()
+  })
+
+  it('registers a returning phrase that matches', async () => {
+    const { sia, register } = await setup({ reconnecting: true, matches: true })
+    await sia.completeRegistration({ existingPhrase: true })
+    expect(register).toHaveBeenCalledOnce()
+  })
+
+  it('registers a new account without the check', async () => {
+    const { sia, register } = await setup({ reconnecting: true, matches: false })
+    await sia.completeRegistration({ existingPhrase: false })
+    expect(register).toHaveBeenCalledOnce()
+  })
+})

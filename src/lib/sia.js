@@ -92,13 +92,32 @@ export async function pollApproval() {
   _approvalWaited = true
 }
 
+// Thrown when a returning user's phrase doesn't match the PrivRec account on
+// the Sia Storage login they approved with. Onboarding shows its own message.
+export const PHRASE_MISMATCH = 'PHRASE_MISMATCH'
+
 // Called once the user has approved on sia.storage.
-export async function completeRegistration() {
+//
+// `existingPhrase` is true when the user said they already have a phrase. The
+// SDK's register() silently creates a new, empty account for any phrase it
+// doesn't recognise, even when this login already has a PrivRec account. For a
+// returning user that is almost always a mistyped or wrong phrase, so check it
+// first (the docs recommend matchesExistingAppKey for exactly this).
+export async function completeRegistration({ existingPhrase = false } = {}) {
   if (!_pendingBuilder || !_pendingPhrase) {
     throw new Error('No pending connection. Please start over.')
   }
   if (!_approvalWaited) await _pendingBuilder.waitForApproval()
   try {
+    if (
+      existingPhrase &&
+      _pendingBuilder.reconnecting() &&
+      !(await _pendingBuilder.matchesExistingAppKey(_pendingPhrase))
+    ) {
+      const err = new Error('This recovery phrase does not match your PrivRec account.')
+      err.code = PHRASE_MISMATCH
+      throw err
+    }
     sdk = await _pendingBuilder.register(_pendingPhrase)
     // JSON can't hold a Uint8Array, so store it as a plain number array and
     // rebuild it with new Uint8Array(...) on load. Encrypted before it's saved.
@@ -146,7 +165,22 @@ export function getSdk() {
 // recipient needs: with it, SharedSdk reads the object without a Sia account,
 // and downloads are billed to the sender.
 
-// Creates a sharing key for one recording and attaches the recording to it.
+// Creates a sharing key for a recording that is about to be pinned. The caller
+// puts its seed in the metadata before pinning, then calls attachShare once the
+// object is pinned, and must free() the key. `expiresAt` null means no expiry.
+export async function newSharingKey(description, expiresAt) {
+  return getSdk().createSharingKey(description, expiresAt ?? undefined)
+}
+
+export async function attachShare(key, obj) {
+  await getSdk().shareObject(key, obj)
+}
+
+export async function revokeSharingKeyHandle(key) {
+  await getSdk().revokeSharingKey(key)
+}
+
+// Creates a sharing key for an already pinned recording and attaches it.
 // `expiresAt` null means the key never expires. Returns the seed (64 hex
 // characters) and the indexer the recipient must connect to.
 export async function createShareForRecording(obj, expiresAt) {

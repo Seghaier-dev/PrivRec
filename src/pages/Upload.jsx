@@ -1,9 +1,23 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { getSdk, reconnect, createShareForRecording, saveShareInMetadata } from '../lib/sia'
+import {
+  getSdk,
+  reconnect,
+  loadIndexerUrl,
+  newSharingKey,
+  attachShare,
+  revokeSharingKeyHandle,
+} from '../lib/sia'
 import { PinnedObject, encodedSize } from '@siafoundation/sia-storage'
 import { buildPlayUrl } from '../lib/shareLink'
 import { formatBytes } from '../lib/recordings'
+
+// The SDK's documented defaults: any 10 of 30 pieces rebuild the data. The Sia
+// docs advise against changing them, and the SDK rejects layouts below 99.99%
+// recovery probability or outside 1.5x to 4x redundancy. Sia stores fixed
+// 4 MiB pieces, so even a short recording sends one full 120 MiB slab.
+const DATA_SHARDS = 10
+const PARITY_SHARDS = 20
 import AppHeader from '../components/AppHeader'
 import { Alert, Button, Card, ExpiryPicker, IconTile, Spinner } from '../components/ui'
 import {
@@ -48,26 +62,6 @@ function Steps({ current }) {
       })}
     </ol>
   )
-}
-
-// How each recording is split for storage. Sia stores fixed 4 MiB pieces, and
-// one "slab" holds dataShards pieces of data plus parityShards spare pieces.
-//
-// The default (any 10 of 30 pieces rebuild the data) is the most durable, but a
-// slab is 40 MiB of data, so even a tiny recording sends 120 MiB as 30 pieces
-// uploaded side by side. The SDK gives each piece 90 seconds, so on a slow
-// upload (about 1.5 Mbit/s measured) every piece times out and nothing finishes.
-//
-// Short recordings therefore use 1 data piece + 2 spares: the same 3x overhead,
-// but rounded up to 4 MiB instead of 40, and only 3 pieces in flight. The cost
-// is durability: the recording lives on 3 hosts and survives 2 going offline,
-// rather than 20 of 30.
-const SMALL_RECORDING_BYTES = 40 * 1024 * 1024
-const DURABLE_SHARDS = { dataShards: 10, parityShards: 20 }
-const SMALL_SHARDS = { dataShards: 1, parityShards: 2 }
-
-function shardsFor(size) {
-  return size <= SMALL_RECORDING_BYTES ? SMALL_SHARDS : DURABLE_SHARDS
 }
 
 // How long a stage may go quiet before we explain what might be wrong.
@@ -201,8 +195,7 @@ export default function Upload() {
 
       const sdk = getSdk()
 
-      const shards = shardsFor(blob.size)
-      const total = encodedSize(blob.size, shards.dataShards, shards.parityShards)
+      const total = encodedSize(blob.size, DATA_SHARDS, PARITY_SHARDS)
       let uploaded = 0
       setUploadPct(0)
       setSentBytes(0)
@@ -212,8 +205,8 @@ export default function Upload() {
       setProgress('Encrypting and uploading the first pieces...')
 
       const obj = await sdk.upload(new PinnedObject(), blob.stream(), {
-        dataShards: shards.dataShards,
-        parityShards: shards.parityShards,
+        dataShards: DATA_SHARDS,
+        parityShards: PARITY_SHARDS,
         onShardUploaded: (p) => {
           uploaded += p.shardSize
           const pct = Math.min(99, Math.round((uploaded / total) * 100))
@@ -223,33 +216,40 @@ export default function Upload() {
         },
       })
 
+      // One sharing key per recording: the recipient needs only its seed, no Sia
+      // account. The key is made first so its seed can go into the encrypted
+      // metadata before pinning, as the Sia docs recommend for new objects.
       setStage('saving')
-      setProgress('Pinning to Sia network...')
-      const meta = {
-        name: `Recording ${new Date().toLocaleString()}`,
-        date: new Date().toISOString(),
-        mime: blob.type || 'video/webm',
-        size: blob.size,
-        expiryLabel: expiry.label,
-        expiryMs: expiry.ms,
-      }
-      obj.updateMetadata(new TextEncoder().encode(JSON.stringify(meta)))
-      await sdk.pinObject(obj)
-
-      // updateMetadata() above only mutates the local object. Push it to the
-      // indexer so the history dashboard can read the name/expiry back later.
-      await sdk.updateObjectMetadata(obj)
-
-      // One sharing key per recording. The recipient needs only its seed, no
-      // Sia account. The seed is then kept in the encrypted metadata so the
-      // library can rebuild this link later.
       setProgress('Creating share link...')
       const expires = expiry.ms === null ? null : new Date(Date.now() + expiry.ms)
-      const share = await createShareForRecording(obj, expires)
-      await saveShareInMetadata(obj, meta, { seed: share.seed, expiresAt: expires })
+      const key = await newSharingKey(obj.id(), expires)
+      try {
+        const seed = key.seed()
+        const meta = {
+          name: `Recording ${new Date().toLocaleString()}`,
+          date: new Date().toISOString(),
+          mime: blob.type || 'video/webm',
+          size: blob.size,
+          expiryLabel: expiry.label,
+          expiryMs: expiry.ms,
+          shareSeed: seed,
+          shareExpiresAt: expires ? expires.toISOString() : null,
+        }
+        obj.updateMetadata(new TextEncoder().encode(JSON.stringify(meta)))
 
-      setShareUrl(buildPlayUrl({ indexerUrl: share.indexerUrl, objectId: obj.id(), seed: share.seed }))
-      setExpiresAt(expires)
+        setProgress('Pinning to Sia network...')
+        await sdk.pinObject(obj)
+        await attachShare(key, obj)
+
+        setShareUrl(buildPlayUrl({ indexerUrl: loadIndexerUrl(), objectId: obj.id(), seed }))
+        setExpiresAt(expires)
+      } catch (e) {
+        // Don't leave a sharing key behind for a recording that wasn't saved.
+        await revokeSharingKeyHandle(key).catch(() => {})
+        throw e
+      } finally {
+        key.free()
+      }
     } catch (e) {
       setError(e.message)
     } finally {
@@ -272,8 +272,7 @@ export default function Upload() {
   if (!blob) return null
 
   const size = `${(blob.size / (1024 * 1024)).toFixed(1)} MB`
-  const plannedShards = shardsFor(blob.size)
-  const totalBytes = encodedSize(blob.size, plannedShards.dataShards, plannedShards.parityShards)
+  const totalBytes = encodedSize(blob.size, DATA_SHARDS, PARITY_SHARDS)
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-gray-950">
